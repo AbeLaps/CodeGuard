@@ -1,0 +1,43 @@
+llm:
+  provedor_ativo: groq        # troque aqui: groq | openai | openrouter | local
+  temperatura: 0
+  max_tokens: 2048
+  timeout_s: 60
+  tentativas: 8               # backoff do LiteLLM; alto o bastante para o limite por minuto zerar
+
+provedores:
+  groq:
+    modelo: groq/openai/gpt-oss-20b
+    api_key_env: GROQ_API_KEY
+  openai:
+    modelo: openai/gpt-4o-mini
+    api_key_env: OPENAI_API_KEY
+  openrouter:
+    modelo: openrouter/qwen/qwen-2.5-coder-32b-instruct
+    api_key_env: OPENROUTER_API_KEY
+  local:
+    modelo: ollama/qwen2.5-coder:7b
+    api_base: http://localhost:11434
+
+scanner:
+  regras: regras.yaml
+  extensoes: [.py, .js, .ts, .jsx, .tsx, .php, .java]
+  ignorar: [.git, node_modules, venv, .venv, dist, build, __pycache__]
+  tamanho_max_kb: 500
+  janela_contexto: 15         # linhas antes e depois do match
+  entropia_min: 4.0
+
+filtro:
+  candidatos_por_chamada: 20
+  manter_incertos: true
+  cache: .codeguard_cache.json
+
+relatorio:
+  formatos: [terminal, markdown, json]
+  mostrar_descartados: true
+
+logs:
+  ativo: true
+  diretorio: logs
+  salvar_mensagens: true      # prompt completo em llm.jsonl
+  mascarar_segredos: true

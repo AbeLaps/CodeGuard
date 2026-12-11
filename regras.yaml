@@ -1,0 +1,243 @@
+# Regras do CodeGuard. Recall alto: na dúvida, a regex dispara e o LLM filtra.
+# Strings entre aspas simples: '' representa uma aspa simples literal.
+
+- id: SEC-001
+  nome: Segredo atribuído a variável com string literal
+  categoria: A07 Identification and Authentication Failures
+  cwe: CWE-798
+  severidade: alta
+  linguagens: [py, js, ts, php, java]
+  padrao: '(?i)[\w$]*(passw(or)?d|pwd|senha|secret|segredo|token|api_?key|access_?key|private_?key|credential|client_?secret)\w*["'']?(\s*:\s*[\w\[\], ]+)?\s*[:=]\s*[bfru]{0,2}["''][^"'']+["'']'
+  segredo: true
+  descricao: Credencial escrita direto no código fica exposta a quem lê o repositório ou o binário.
+  recomendacao: Leia o segredo de variável de ambiente ou de um cofre de segredos, nunca do código.
+  exemplos:
+    positivo:
+      - 'DB_PASSWORD = "hunter2"'
+      - 'const apiKey = "chave-de-exemplo";'
+      - 'private static final String SECRET = "abc123";'
+    negativo:
+      - 'password = os.getenv("DB_PASSWORD")'
+
+- id: SEC-002
+  nome: String literal com alta entropia
+  categoria: A07 Identification and Authentication Failures
+  cwe: CWE-798
+  severidade: média
+  linguagens: [py, js, ts, php, java]
+  detector: entropia
+  segredo: true
+  descricao: String longa e aleatória costuma ser chave, token ou senha embutida no código.
+  recomendacao: Mova o valor para variável de ambiente ou cofre de segredos e revogue o valor exposto.
+  exemplos:
+    positivo:
+      - 'chave = "x9Fq2LmZ8vR4tB7wK1nH6pY3sD0gJ5cA"'
+    negativo:
+      - 'mensagem = "usuario nao encontrado no sistema"'
+
+- id: SEC-003
+  nome: Chave com formato conhecido
+  categoria: A07 Identification and Authentication Failures
+  cwe: CWE-798
+  severidade: crítica
+  linguagens: [py, js, ts, php, java]
+  padrao: '(AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|\bsk-[A-Za-z0-9_\-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
+  segredo: true
+  descricao: O trecho contém uma chave de serviço (AWS, GitHub, OpenAI ou chave privada) em formato reconhecível.
+  recomendacao: Revogue a chave imediatamente, remova-a do histórico do Git e passe a lê-la de variável de ambiente.
+  exemplos:
+    positivo:
+      - 'aws_key = "AKIAIOSFODNN7EXAMPLE"'
+      - '-----BEGIN RSA PRIVATE KEY-----'
+    negativo:
+      - '# formato da AWS: AKIA seguido de 16 caracteres'
+
+- id: PWD-001
+  nome: Senha comparada em texto puro ou hash fraco
+  categoria: A02 Cryptographic Failures
+  cwe: CWE-256, CWE-328
+  severidade: alta
+  linguagens: [py, js, ts, php, java]
+  padrao: '(?i)(passw(or)?d|pwd|senha)\w*["''\]]*\s*(===?|!==?)|(===?|!==?)\s*\S*(passw(or)?d|pwd|senha)|(passw(or)?d|pwd|senha)\w*\.equals\(|\.equals\(\s*\S*(passw(or)?d|pwd|senha)|\b(md5|sha-?1)\b'
+  descricao: Senha guardada ou comparada em texto puro, ou com MD5/SHA-1, pode ser recuperada após um vazamento.
+  recomendacao: Armazene senhas com bcrypt, scrypt ou Argon2 e compare com a função de verificação da biblioteca.
+  exemplos:
+    positivo:
+      - 'if user.password == senha_digitada:'
+      - 'h = hashlib.md5(senha.encode()).hexdigest()'
+      - 'if (password.equals(input)) {'
+    negativo:
+      - 'if bcrypt.checkpw(senha.encode(), user.hash):'
+
+- id: INJ-001
+  nome: SQL montada com concatenação ou f-string
+  categoria: A03 Injection
+  cwe: CWE-89
+  severidade: alta
+  linguagens: [py, js, ts, php, java]
+  padrao: '(?i)(execute\w*|query|raw)\s*\(\s*(f["'']|.*["'']\s*(\+|%|\.\s*\$)|.*\.format\(|`[^`]*\$\{|.*"[^"]*\$\w)'
+  descricao: Consulta SQL construída com dados concatenados pode permitir SQL Injection.
+  recomendacao: Use consultas parametrizadas (placeholders) do driver ou do ORM.
+  exemplos:
+    positivo:
+      - 'cursor.execute(f"SELECT * FROM u WHERE id={uid}")'
+      - 'db.query("SELECT * FROM u WHERE id=" + req.params.id)'
+      - 'db.query(`SELECT * FROM u WHERE id=${id}`)'
+      - '$r = mysqli_query($con, "SELECT * FROM u WHERE id=" . $id);'
+    negativo:
+      - 'cursor.execute("SELECT * FROM u WHERE id=%s", (uid,))'
+
+- id: INJ-002
+  nome: Execução de comando do sistema operacional
+  categoria: A03 Injection
+  cwe: CWE-78
+  severidade: alta
+  linguagens: [py, js, ts, php, java]
+  padrao: '\bos\.(system|popen|exec\w*|spawn\w*)\s*\(|shell\s*=\s*[Tt]rue|\b(exec|execSync|execFile|execFileSync|spawn|spawnSync)\s*\(|child_process|getRuntime\(\)\.exec|\bProcessBuilder\s*\(|\b(shell_exec|passthru|proc_open|popen|system)\s*\('
+  descricao: Comando montado com dados externos e executado por um shell pode permitir injeção de comandos.
+  recomendacao: Passe os argumentos como lista, sem shell, e valide a entrada contra uma lista de valores permitidos.
+  exemplos:
+    positivo:
+      - 'os.system("ping " + host)'
+      - 'subprocess.run(cmd, shell=True)'
+      - 'exec("ls " + dir, callback)'
+    negativo:
+      - 'subprocess.run(["ping", "-c", "1", host])'
+
+- id: INJ-003
+  nome: Execução dinâmica de código
+  categoria: A03 Injection
+  cwe: CWE-95
+  severidade: alta
+  linguagens: [py, js, ts, php, java]
+  padrao: '(?<![\w.])(eval|exec)\s*\(|\bnew\s+Function\s*\(|\bset(Timeout|Interval)\s*\(\s*["''`]'
+  descricao: Avaliar texto como código permite executar qualquer instrução se o texto vier do usuário.
+  recomendacao: Elimine eval/exec; use ast.literal_eval, JSON.parse ou um mapa de operações permitidas.
+  exemplos:
+    positivo:
+      - 'resultado = eval(request.args["expr"])'
+      - 'const fn = new Function("a", corpo);'
+    negativo:
+      - 'valor = ast.literal_eval(texto)'
+
+- id: XSS-001
+  nome: HTML inserido direto no DOM
+  categoria: A03 Injection
+  cwe: CWE-79
+  severidade: alta
+  linguagens: [js, ts]
+  padrao: '\.(innerHTML|outerHTML)\s*\+?=|\bdocument\.write(ln)?\s*\(|dangerouslySetInnerHTML|\bv-html\b|\.insertAdjacentHTML\s*\(|\.html\s*\(\s*[^)\s]'
+  descricao: HTML montado com dados do usuário e inserido no DOM permite Cross-Site Scripting.
+  recomendacao: Use textContent ou a renderização com escape do framework; se precisar de HTML, sanitize com DOMPurify.
+  exemplos:
+    positivo:
+      - 'el.innerHTML = comentario;'
+      - '<div dangerouslySetInnerHTML={{ __html: bio }} />'
+      - 'document.write(location.hash);'
+    negativo:
+      - 'el.textContent = comentario;'
+
+- id: XSS-002
+  nome: Escape automático desligado
+  categoria: A03 Injection
+  cwe: CWE-79
+  severidade: média
+  linguagens: [py, js, ts, php, java]
+  padrao: '\|\s*safe\b|\bmark_safe\s*\(|\bMarkup\s*\(|autoescape\s*[=:]?\s*(False|false|off)\b|<%-|\{\{\{|\{!!'
+  descricao: Marcar conteúdo como seguro desliga o escape do template e pode permitir Cross-Site Scripting.
+  recomendacao: Mantenha o escape automático; só marque como seguro HTML gerado pelo sistema ou já sanitizado.
+  exemplos:
+    positivo:
+      - 'return Markup(f"<b>{nome}</b>")'
+      - 'render_template_string("<p>{{ bio | safe }}</p>")'
+      - 'env = Environment(autoescape=False)'
+    negativo:
+      - 'return Markup.escape(nome)'
+
+- id: AUTH-001
+  nome: Definição de rota HTTP
+  categoria: A01 Broken Access Control
+  cwe: CWE-862
+  severidade: média
+  linguagens: [py, js, ts, php, java]
+  padrao: '@\w+\.(route|get|post|put|patch|delete|api_route|websocket)\s*\(|\b(app|api|server|bp|blueprint|routes|\w*[Rr]outer)\.(get|post|put|patch|delete|all|route)\s*\(\s*["''`]|@(Get|Post|Put|Patch|Delete|Request)Mapping\b|\bRoute::(get|post|put|patch|delete|any|match)\s*\(|\$app->(get|post|put|patch|delete)\s*\(|\b(re_)?path\s*\(\s*r?["'']'
+  descricao: Rota exposta sem verificação de autenticação ou autorização permite acesso indevido.
+  recomendacao: Proteja a rota com o mecanismo de autenticação do framework e verifique a permissão do usuário.
+  contexto_extra: true
+  exemplos:
+    positivo:
+      - '@app.route("/admin/apagar", methods=["POST"])'
+      - 'router.get("/usuarios/:id", async (req, res) => {'
+      - '@GetMapping("/admin")'
+    negativo:
+      - 'resp = requests.get("https://api.exemplo.com/dados")'
+
+- id: INP-001
+  nome: Entrada do usuário usada diretamente
+  categoria: A03 Injection
+  cwe: CWE-20
+  severidade: baixa
+  linguagens: [py, js, ts, php, java]
+  padrao: '\brequest\.(args|form|json|values|data|files|cookies|headers|get_json|GET|POST|COOKIES|FILES|body|query_params|path_params)\b|\breq\.(body|query|params|cookies|headers)\b|\$_(GET|POST|REQUEST|COOKIE|FILES)\b|\.getParameter\s*\(|@(RequestParam|PathVariable|RequestBody)\b'
+  descricao: Dado vindo da requisição usado sem validação pode alimentar injeções e erros de lógica.
+  recomendacao: Valide tipo, tamanho e formato da entrada (por exemplo, com um schema) antes de usá-la.
+  contexto_extra: true
+  exemplos:
+    positivo:
+      - 'nome = request.args.get("nome")'
+      - 'const id = req.params.id;'
+      - '$id = $_GET["id"];'
+    negativo:
+      - 'self.request_count += 1'
+
+- id: DES-001
+  nome: Desserialização insegura
+  categoria: A08 Software and Data Integrity Failures
+  cwe: CWE-502
+  severidade: alta
+  linguagens: [py, js, ts, php, java]
+  padrao: '\b(c?[Pp]ickle|dill|marshal)\.loads?\s*\(|\byaml\.(load|load_all)\s*\((?!.*SafeLoader)|\byaml\.unsafe_load|\bjsonpickle\.decode|\bObjectInputStream\b|\bunserialize\s*\(|\bshelve\.open\s*\('
+  descricao: Desserializar dados não confiáveis com esses formatos pode executar código arbitrário.
+  recomendacao: Use JSON ou yaml.safe_load; se precisar de pickle, só com dados assinados e de origem confiável.
+  exemplos:
+    positivo:
+      - 'dados = pickle.loads(request.data)'
+      - 'cfg = yaml.load(texto)'
+      - 'obj = marshal.loads(blob)'
+    negativo:
+      - 'cfg = yaml.load(texto, Loader=yaml.SafeLoader)'
+
+- id: CFG-001
+  nome: Modo debug ligado ou CORS aberto
+  categoria: A05 Security Misconfiguration
+  cwe: CWE-489, CWE-942
+  severidade: média
+  linguagens: [py, js, ts, php, java]
+  padrao: '(?i)\bdebug["'']?\s*[:=]\s*(true|1)\b|access-control-allow-origin["'']?\s*[:,=]\s*["'']\*|\b(origins?|allow_origins|allowedorigins)["'']?\s*[:=(]\s*\[?\s*["'']\*|cors_(origin_)?allow_all(_origins)?\s*=\s*true|\bcors\(\s*\)|@crossorigin\b(?!\s*\(\s*(origins\s*=\s*)?")'
+  descricao: Debug em produção expõe detalhes internos, e CORS com "*" deixa qualquer site chamar a API.
+  recomendacao: Desligue o debug fora do ambiente local e liste explicitamente as origens permitidas no CORS.
+  exemplos:
+    positivo:
+      - 'app.run(host="0.0.0.0", debug=True)'
+      - 'DEBUG = True'
+      - 'app.add_middleware(CORSMiddleware, allow_origins=["*"])'
+      - 'res.setHeader("Access-Control-Allow-Origin", "*");'
+    negativo:
+      - 'DEBUG = os.getenv("DEBUG") == "1"'
+
+- id: TLS-001
+  nome: Verificação de certificado TLS desligada
+  categoria: A02 Cryptographic Failures
+  cwe: CWE-295
+  severidade: média
+  linguagens: [py, js, ts, php, java]
+  padrao: '(?i)\bverify\s*=\s*false\b|rejectunauthorized["'']?\s*[:=]\s*false|node_tls_reject_unauthorized["'']?\s*[:=,]\s*["'']?0|_create_unverified_context|\bcert_none\b|check_hostname\s*=\s*false|curlopt_ssl_verify(peer|host)\s*,\s*(false|0)\b|trustallcerts|allow_all_hostname_verifier|noophostnameverifier'
+  descricao: Sem verificar o certificado, a conexão TLS fica vulnerável a ataque man-in-the-middle.
+  recomendacao: Mantenha a verificação ligada; para CA própria, aponte verify/ca para o certificado dela.
+  exemplos:
+    positivo:
+      - 'r = requests.get(url, verify=False)'
+      - 'const agent = new https.Agent({ rejectUnauthorized: false });'
+      - 'ctx.verify_mode = ssl.CERT_NONE'
+    negativo:
+      - 'r = requests.get(url, verify="/etc/ssl/certs/ca.pem")'
